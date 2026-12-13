@@ -1,0 +1,45 @@
+{
+  "name": "email-dns-audit",
+  "version": "1.0.0",
+  "description": "Zero-dependency CLI & GitHub Action to audit MX, SPF (RFC 7208 lookup count), DMARC, MTA-STS & BIMI email deliverability with CI --min-score gate + bulk Apify verification.",
+  "type": "module",
+  "main": "src/audit.mjs",
+  "bin": {
+    "email-dns-audit": "bin/cli.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test ./test/*.test.mjs"
+  },
+  "keywords": [
+    "email-deliverability",
+    "dmarc",
+    "spf",
+    "mx",
+    "mta-sts",
+    "bimi",
+    "dns-audit",
+    "email-verifier",
+    "github-action",
+    "ci-cd",
+    "devops",
+    "apify",
+    "clearstream"
+  ],
+  "author": "ClearStream (@clearstream-api)",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/clearstream-api/email-dns-audit.git"
+  },
+  "homepage": "https://clearstream-api.github.io/"
+}

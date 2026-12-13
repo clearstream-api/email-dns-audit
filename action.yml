@@ -1,0 +1,93 @@
+name: 'Email DNS & DMARC/SPF Deliverability Audit'
+description: 'Audit MX, SPF (RFC 7208 lookups), DMARC, MTA-STS & BIMI in CI with --min-score gate to prevent email outages.'
+author: 'ClearStream (@clearstream-api)'
+branding:
+  icon: 'mail'
+  color: 'blue'
+
+inputs:
+  domains:
+    description: 'Space- or comma-separated domains or email addresses to audit (e.g. "stripe.com apify.com")'
+    required: true
+  min-score:
+    description: 'Fail the workflow if any domain scores below this threshold (0-100)'
+    required: false
+    default: '80'
+  apify-token:
+    description: 'Optional Apify API token for bulk SMTP/catch-all list verification via clearstream/email-verifier-smtp-mx-api ($0.69/1k)'
+    required: false
+    default: ''
+
+outputs:
+  score:
+    description: 'Lowest deliverability score across audited domains (0-100)'
+    value: ${{ steps.audit.outputs.score }}
+  grade:
+    description: 'Letter grade of the primary audited domain (A+ to F)'
+    value: ${{ steps.audit.outputs.grade }}
+  report-json:
+    description: 'Full JSON audit output'
+    value: ${{ steps.audit.outputs.report_json }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run Email DNS & Deliverability Audit
+      id: audit
+      shell: bash
+      env:
+        INPUT_DOMAINS: ${{ inputs.domains }}
+        INPUT_MIN_SCORE: ${{ inputs.min-score }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        node --input-type=module <<'EOF'
+        import fs from 'node:fs';
+        import path from 'node:path';
+        import { pathToFileURL } from 'node:url';
+
+        const modUrl = pathToFileURL(path.join(process.env.ACTION_PATH, 'src/audit.mjs')).href;
+        const { auditEmailDomain } = await import(modUrl);
+
+        const domains = (process.env.INPUT_DOMAINS || '')
+          .split(/[\s,]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const minScore = Number(process.env.INPUT_MIN_SCORE || '0');
+
+        const results = [];
+        for (const d of domains) {
+          results.push(await auditEmailDomain(d));
+        }
+
+        const minFound = Math.min(...results.map((r) => r.score));
+        const first = results[0];
+
+        if (process.env.GITHUB_OUTPUT) {
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `score=${minFound}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `grade=${first?.grade || 'F'}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `report_json<<EOF_JSON\n${JSON.stringify(results)}\nEOF_JSON\n`);
+        }
+
+        const lines = [
+          '## Email DNS & Deliverability Audit',
+          '',
+          '| Domain | Score | Grade | Provider | SPF | DMARC | MTA-STS | BIMI |',
+          '| --- | :---: | :---: | --- | --- | --- | :---: | :---: |',
+        ];
+        for (const r of results) {
+          lines.push(
+            `| \`${r.domain}\` | **${r.score}/100** | **${r.grade}** | ${r.providers.join(', ') || 'Custom'} | ${r.spf.present ? `${r.spf.mechanism || 'ok'} (~${r.spf.estimatedLookups} lkp)` : 'MISSING'} | ${r.dmarc.present ? `p=${r.dmarc.policy}` : 'MISSING'} | ${r.mtaSts.present ? 'YES' : 'NO'} | ${r.bimi.present ? 'YES' : 'NO'} |`
+          );
+        }
+        lines.push('', '> Bulk SMTP/catch-all email verification ($0.69/1k, $5/mo free credit): [clearstream/email-verifier-smtp-mx-api](https://apify.com/clearstream/email-verifier-smtp-mx-api)');
+
+        if (process.env.GITHUB_STEP_SUMMARY) {
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+        }
+        console.log(lines.join('\n'));
+
+        if (minFound < minScore) {
+          console.error(`FAIL: minimum score ${minFound} is below min-score ${minScore}`);
+          process.exit(1);
+        }
+        EOF
